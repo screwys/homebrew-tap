@@ -1,0 +1,71 @@
+#!/usr/bin/env ruby
+
+# Writes the rufin@nightly Cask for a release of rufin-app/rufin-nightly. The Cask is written
+# whole, so the first Nightly release creates it.
+
+require "json"
+
+REPOSITORY = "rufin-app/rufin-nightly".freeze
+DISK_IMAGE = "Rufin.Nightly-macos-arm64.dmg".freeze
+USAGE = "Usage: script/update-nightly-cask RELEASE_JSON [CASK]".freeze
+
+abort USAGE unless (1..2).cover?(ARGV.length)
+
+release = JSON.parse(File.read(ARGV.fetch(0)))
+cask_path = ARGV.fetch(1, "Casks/rufin@nightly.rb")
+
+abort "The Rufin Nightly release is a draft" if release.fetch("draft")
+
+tag = release.fetch("tag_name")
+version_match = /\Av(?<version>\d+\.\d+\.\d+\.\d+)\z/.match(tag)
+abort "Unexpected Rufin Nightly release tag: #{tag}" unless version_match
+
+version = version_match[:version]
+assets = release.fetch("assets").select { |asset| asset.fetch("name") == DISK_IMAGE }
+abort "Expected one #{DISK_IMAGE} asset, found #{assets.length}" unless assets.length == 1
+
+asset = assets.fetch(0)
+expected_url = "https://github.com/#{REPOSITORY}/releases/download/#{tag}/#{DISK_IMAGE}"
+actual_url = asset.fetch("browser_download_url")
+abort "Unexpected URL for #{DISK_IMAGE}: #{actual_url}" unless actual_url == expected_url
+
+digest_match = /\Asha256:(?<sha>[0-9a-f]{64})\z/.match(asset.fetch("digest"))
+abort "Unexpected digest for #{DISK_IMAGE}: #{asset.fetch('digest')}" unless digest_match
+
+sha = digest_match[:sha]
+
+if File.exist?(cask_path)
+  current = File.read(cask_path)
+  current_version = current[/^  version "(\d+\.\d+\.\d+\.\d+)"$/, 1]
+  current_sha = current[/^  sha256 "([0-9a-f]{64})"$/, 1]
+  abort "Could not find the Rufin Nightly release block" unless current_version && current_sha
+
+  comparison = version.split(".").map(&:to_i) <=> current_version.split(".").map(&:to_i)
+  abort "Refusing to downgrade Rufin Nightly from #{current_version} to #{version}" if comparison == -1
+  abort "Refusing to change Rufin Nightly #{version} asset digest" if comparison.zero? && sha != current_sha
+end
+
+File.write(cask_path, <<~CASK)
+  cask "rufin@nightly" do
+    version "#{version}"
+    sha256 "#{sha}"
+
+    url "https://github.com/#{REPOSITORY}/releases/download/v\#{version}/#{DISK_IMAGE}"
+    name "Rufin (Nightly)"
+    desc "GTK music client for Jellyfin, Subsonic, Navidrome, and local libraries"
+    homepage "https://github.com/rufin-app/rufin"
+
+    depends_on arch: :arm64
+    depends_on macos: :sequoia
+
+    app "Rufin.Nightly.app"
+
+    zap trash: [
+      "~/Library/Application Support/app.rufin.rufin.Nightly",
+      "~/Library/Caches/app.rufin.rufin.Nightly",
+      "~/Library/Saved Application State/app.rufin.rufin.Nightly.savedState",
+    ]
+  end
+CASK
+
+puts version
