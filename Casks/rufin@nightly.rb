@@ -1,6 +1,6 @@
 cask "rufin@nightly" do
-  version "0.21.0.323"
-  sha256 "efbe859be8e9e0245c47d6bfdd69c117fc4bac0a19fa0e90222c41ef9f156ba4"
+  version "0.21.0.339"
+  sha256 "e7420e3a2e4f9a9bed11a952464d2d62a15a489a4144f07aecca4ea3c821c118"
 
   url "https://github.com/rufin-app/rufin-nightly/releases/download/v#{version}/Rufin.Nightly-macos-arm64.dmg"
   name "Rufin (Nightly)"
