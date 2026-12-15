@@ -2,15 +2,21 @@
 
 require "json"
 
-# Intel keeps its own version while Rufin releases have no Intel DMG.
-CASK_RELEASE_BLOCK = Regexp.new(
+# One version for both architectures; Intel keeps its own version, in on_arm and on_intel blocks,
+# while Rufin releases have no Intel DMG.
+SHARED_RELEASE_BLOCK = Regexp.new(
+  '^  version "(?<version>\d+\.\d+\.\d+)"\n' \
+    '  sha256 arm:   "(?<arm_sha>[0-9a-f]{64})",\n' \
+    '         intel: "(?<intel_sha>[0-9a-f]{64})"$',
+)
+SPLIT_RELEASE_BLOCK = Regexp.new(
   '^  on_arm do\n' \
-    '    version "(?<current_version>\d+\.\d+\.\d+)"\n' \
-    '    sha256 "(?<current_arm_sha>[0-9a-f]{64})"\n' \
+    '    version "(?<version>\d+\.\d+\.\d+)"\n' \
+    '    sha256 "(?<arm_sha>[0-9a-f]{64})"\n' \
     '  end\n' \
     '  on_intel do\n' \
-    '    version "(?<current_intel_version>\d+\.\d+\.\d+)"\n' \
-    '    sha256 "(?<current_intel_sha>[0-9a-f]{64})"\n' \
+    '    version "(?<intel_version>\d+\.\d+\.\d+)"\n' \
+    '    sha256 "(?<intel_sha>[0-9a-f]{64})"\n' \
     '  end$',
 )
 USAGE = "Usage: script/update-cask RELEASE_JSON [CASK]\n" \
@@ -18,16 +24,18 @@ USAGE = "Usage: script/update-cask RELEASE_JSON [CASK]\n" \
 
 def read_cask_release(cask_path)
   cask = File.read(cask_path)
-  matches = cask.scan(CASK_RELEASE_BLOCK)
-  abort "Could not find the Rufin release block" unless matches.length == 1
+  blocks = [SHARED_RELEASE_BLOCK, SPLIT_RELEASE_BLOCK].flat_map { |block| cask.to_enum(:scan, block).map { Regexp.last_match } }
+  abort "Could not find the Rufin release block" unless blocks.length == 1
 
-  [cask, *matches.fetch(0)]
+  block = blocks.fetch(0)
+  intel_version = block.names.include?("intel_version") ? block[:intel_version] : block[:version]
+  [cask, block, block[:version], block[:arm_sha], intel_version, block[:intel_sha]]
 end
 
 if ARGV.first == "--current-tag"
   abort USAGE unless (1..2).cover?(ARGV.length)
 
-  _, current_version = read_cask_release(ARGV.fetch(1, "Casks/rufin.rb"))
+  _, _, current_version = read_cask_release(ARGV.fetch(1, "Casks/rufin.rb"))
   puts "v#{current_version}"
   exit
 end
@@ -68,7 +76,8 @@ end
 arm_sha = digest_for.call("Rufin-macos-arm64.dmg")
 intel_sha = digest_for.call("Rufin-macos-x86_64.dmg", required: false)
 
-current, current_version, current_arm_sha, current_intel_version, current_intel_sha = read_cask_release(cask_path)
+current, current_block, current_version, current_arm_sha, current_intel_version, current_intel_sha =
+  read_cask_release(cask_path)
 intel_version = intel_sha ? version : current_intel_version
 intel_sha ||= current_intel_sha
 version_numbers = version.split(".").map(&:to_i)
@@ -82,17 +91,21 @@ if version_comparison.zero? && (arm_sha != current_arm_sha ||
   abort "Refusing to change Rufin #{version} asset digests"
 end
 
-updated = current.sub(
-  CASK_RELEASE_BLOCK,
-  "  on_arm do\n" \
-    "    version \"#{version}\"\n" \
-    "    sha256 \"#{arm_sha}\"\n" \
-    "  end\n" \
-    "  on_intel do\n" \
-    "    version \"#{intel_version}\"\n" \
-    "    sha256 \"#{intel_sha}\"\n" \
-    "  end",
-)
+release_block = if intel_version == version
+                  "  version \"#{version}\"\n" \
+                    "  sha256 arm:   \"#{arm_sha}\",\n" \
+                    "         intel: \"#{intel_sha}\""
+                else
+                  "  on_arm do\n" \
+                    "    version \"#{version}\"\n" \
+                    "    sha256 \"#{arm_sha}\"\n" \
+                    "  end\n" \
+                    "  on_intel do\n" \
+                    "    version \"#{intel_version}\"\n" \
+                    "    sha256 \"#{intel_sha}\"\n" \
+                    "  end"
+                end
+updated = current[0...current_block.begin(0)] + release_block + current[current_block.end(0)..]
 File.write(cask_path, updated) unless updated == current
 
 puts version
