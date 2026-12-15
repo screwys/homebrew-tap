@@ -1,9 +1,14 @@
 cask "rufin" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.21.0"
-  sha256 arm:   "8ce3921cf7f1488792a8d1ce211d76556ece863c348e967bb4fd43727baa5dd6",
-         intel: "a5a809ec1a105d057a61f8bbb77a362e987a2d439594b8b5f272e9c8c41d4e65"
+  on_arm do
+    version "0.21.0"
+    sha256 "8ce3921cf7f1488792a8d1ce211d76556ece863c348e967bb4fd43727baa5dd6"
+  end
+  on_intel do
+    version "0.21.0"
+    sha256 "a5a809ec1a105d057a61f8bbb77a362e987a2d439594b8b5f272e9c8c41d4e65"
+  end
 
   url "https://github.com/rufin-app/rufin/releases/download/v#{version}/Rufin-macos-#{arch}.dmg"
   name "Rufin"

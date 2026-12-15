@@ -33,9 +33,14 @@ class UpdateCaskTest < Minitest::Test
 
     updated = File.read(@cask_path)
     assert_includes updated,
-                    "  version \"0.12.0\"\n" \
-                    "  sha256 arm:   \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\n" \
-                    "         intel: \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\""
+                    "  on_arm do\n" \
+                    "    version \"0.12.0\"\n" \
+                    "    sha256 \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"\n" \
+                    "  end\n" \
+                    "  on_intel do\n" \
+                    "    version \"0.12.0\"\n" \
+                    "    sha256 \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"\n" \
+                    "  end"
     expected_url = 'url "https://github.com/rufin-app/rufin/releases/download/' \
                    'v#{version}/Rufin-macos-#{arch}.dmg"'
     assert_includes updated, expected_url
@@ -71,12 +76,28 @@ class UpdateCaskTest < Minitest::Test
     assert_equal original_cask, File.read(@cask_path)
   end
 
-  def test_rejects_a_missing_required_asset
+  def test_keeps_intel_on_its_version_without_an_intel_asset
     change_release do |release|
       release.fetch("assets").reject! { |asset| asset.fetch("name") == "Rufin-macos-x86_64.dmg" }
     end
 
-    assert_rejected "Expected one Rufin-macos-x86_64.dmg asset, found 0"
+    stdout, stderr, status = run_update
+
+    assert status.success?, stderr
+    assert_equal "0.12.0\n", stdout
+    assert_includes File.read(@cask_path),
+                    "  on_intel do\n" \
+                    "    version \"0.11.1\"\n" \
+                    "    sha256 \"2222222222222222222222222222222222222222222222222222222222222222\"\n" \
+                    "  end"
+  end
+
+  def test_rejects_a_missing_arm_asset
+    change_release do |release|
+      release.fetch("assets").reject! { |asset| asset.fetch("name") == "Rufin-macos-arm64.dmg" }
+    end
+
+    assert_rejected "Expected one Rufin-macos-arm64.dmg asset, found 0"
   end
 
   def test_rejects_a_duplicate_required_asset
